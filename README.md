@@ -74,7 +74,7 @@ Each answer prints its timing, like `(Gemini 1.8s, first word 3.1s, all done 9.0
 python scripts/voice_test.py   # hear the plain male voices and how fast the Pi makes each
 ```
 
-Then set these in `.env` and restart Chad: `PIPER_VOICE` (which voice), `SPEED` (bigger = slower, default 1.2),
+Then set these in `.env` and restart Chad: `PIPER_VOICE` (which voice), `SPEED` (bigger = slower, default 1.4),
 `PAUSE` (quiet between sentences) and `VOICE_EFFECT` (`none` by default; `lower`, `alien`, `deep` and others add a `sox` effect).
 
 ## Speaker volume
