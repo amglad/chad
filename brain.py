@@ -10,6 +10,7 @@ Chad's voice lives in voice.py.
 import os
 import re
 import threading
+import time
 
 from google import genai
 from google.genai import types
@@ -61,6 +62,28 @@ def split_commands(reply: str) -> tuple[str, list[str]]:
     return COMMAND_PATTERN.sub("", reply).strip(), commands
 
 
+# Short-term memory, so you can ask follow-up questions. Chad remembers the
+# last few back-and-forths, and forgets them after a few quiet minutes so a
+# new chat starts fresh. Gemini writes down what it heard at the start of each
+# reply in {curly brackets}; Chad saves that (it isn't spoken) as your side.
+MEMORY_TURNS = int(os.getenv("MEMORY_TURNS", "6"))  # 0 = no memory
+MEMORY_MINUTES = float(os.getenv("MEMORY_MINUTES", "5"))
+MEMORY_RULES = (
+    " Start every reply with exactly what the user just said, written inside"
+    " curly brackets, like {what time is it}, then your answer. Earlier"
+    " messages in the chat are this same conversation, so answer follow-up"
+    " questions using them."
+)
+_HEARD = re.compile(r"^\s*\{(.*?)\}\s*", re.DOTALL)
+_history = []  # alternating user / Chad turns, as Gemini "Content"
+_last_chat = 0.0
+
+
+def forget() -> None:
+    """Start a fresh conversation."""
+    _history.clear()
+
+
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 
@@ -70,7 +93,10 @@ def think_stream(wav_bytes: bytes):
     Streaming means Chad can start saying the first sentence while Gemini is
     still writing the rest.
     """
-    global USE_SEARCH
+    global USE_SEARCH, _last_chat
+    if time.monotonic() - _last_chat > MEMORY_MINUTES * 60:
+        forget()  # it's been a while: new conversation
+    _last_chat = time.monotonic()
     if USE_SEARCH:
         got_text = False
         try:
@@ -89,25 +115,70 @@ def think_stream(wav_bytes: bytes):
 
 
 def _ask(wav_bytes: bytes, with_search: bool):
+    remember = MEMORY_TURNS > 0
     config = types.GenerateContentConfig(
-        system_instruction=PERSONALITY + COMMAND_RULES,
+        system_instruction=PERSONALITY + COMMAND_RULES
+        + (MEMORY_RULES if remember else ""),
         thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
     if with_search:
         # Lets Gemini look things up on Google for current events.
         config.tools = [types.Tool(google_search=types.GoogleSearch())]
 
-    got_text = False
-    for chunk in client.models.generate_content_stream(
-        model=CHAT_MODEL,
-        contents=[types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")],
-        config=config,
-    ):
-        if chunk.text:
-            got_text = True
-            yield chunk.text
-    if not got_text:
-        yield "Huh, I've got nothing. Try again?"
+    question = types.Content(
+        role="user",
+        parts=[types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")],
+    )
+    stream = client.models.generate_content_stream(
+        model=CHAT_MODEL, contents=[*_history, question], config=config
+    )
+    text_pieces = (chunk.text for chunk in stream if chunk.text)
+    heard, reply = "", ""
+    if remember:
+        heard, text_pieces = _take_heard(text_pieces)
+        if heard:
+            print(f"You: {heard}")
+    for piece in text_pieces:
+        reply += piece
+        yield piece
+    if not reply.strip():
+        reply = "Huh, I've got nothing. Try again?"
+        yield reply
+    if remember:
+        # Save this back-and-forth as text (much smaller than the audio).
+        _history.extend([
+            types.Content(role="user", parts=[types.Part(text=heard or "(unclear)")]),
+            types.Content(role="model", parts=[types.Part(text=split_commands(reply)[0])]),
+        ])
+        del _history[: -MEMORY_TURNS * 2]
+
+
+def _take_heard(pieces):
+    """Split the {what you said} note off the front of Gemini's reply.
+
+    Returns (what was heard, the rest of the reply as a stream of pieces).
+    """
+    start = ""
+    for piece in pieces:
+        start += piece
+        if not start.lstrip():
+            continue
+        if not start.lstrip().startswith("{"):
+            break  # Gemini skipped the note: it's all reply
+        match = _HEARD.match(start)
+        if match:
+            rest = start[match.end():]
+            return match.group(1).strip(), _chain(rest, pieces)
+    else:
+        # Reply ended. Unclosed "{": treat it all as the reply minus the bracket.
+        return "", iter([start.lstrip().lstrip("{")])
+    return "", _chain(start, pieces)
+
+
+def _chain(first, rest):
+    if first:
+        yield first
+    yield from rest
 
 
 def warm_connection() -> None:
