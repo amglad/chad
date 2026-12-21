@@ -2,7 +2,7 @@
 
     boot_chime()          soft rising bell chime, played when Chad starts
     shutdown_chime()      the same chime falling, played before he powers off
-    announce(text)        says text in a classic robot text-to-speech voice
+    announce(text)        says text in a clear "computer announcer" voice
 
 Each returns the path to a WAV file, made the first time it's needed.
 Run `python sounds.py` to hear them all.
@@ -18,10 +18,11 @@ from pathlib import Path
 RATE = 22050  # samples per second
 SOUNDS_DIR = Path(__file__).parent / "sounds"
 
-# Announcements use espeak-ng, the classic robotic computer voice
-# (sudo apt install espeak-ng). Set ANNOUNCE_VOICE=chad in .env to use
-# Chad's normal voice instead.
-ANNOUNCE_VOICE = os.getenv("ANNOUNCE_VOICE", "espeak")
+# Voice for the "ready" / "shutting down" announcements. Any Piper voice name
+# (samples: https://rhasspy.github.io/piper-samples/), "chad" for Chad's own
+# voice, or "espeak" for the old-school robot voice (sudo apt install espeak-ng).
+# The announcements are made once and saved, so this costs no speed later.
+ANNOUNCE_VOICE = os.getenv("ANNOUNCE_VOICE", "en_US-lessac-medium")
 READY_TEXT = "Chad is ready to speak."
 SHUTDOWN_TEXT = "Chad is shutting down."
 
@@ -90,7 +91,7 @@ def announce(text: str) -> str:
 
 def _make_speech(text, path):
     path.parent.mkdir(exist_ok=True)
-    if ANNOUNCE_VOICE != "chad":
+    if ANNOUNCE_VOICE == "espeak":
         try:
             # -s = words per minute (a little slower than normal), -p = pitch.
             subprocess.run(["espeak-ng", "-v", "en-us", "-s", "140", "-p", "45",
@@ -98,14 +99,14 @@ def _make_speech(text, path):
             return
         except (FileNotFoundError, subprocess.CalledProcessError) as error:
             print(f"(espeak-ng didn't work, using Chad's voice: {error})")
-    import voice  # Chad's normal Piper voice
+    import voice
 
-    rate = voice.sample_rate()
-    with wave.open(str(path), "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(rate)
-        f.writeframes(voice.make_audio(text, rate))
+    name = "" if ANNOUNCE_VOICE in ("chad", "espeak") else ANNOUNCE_VOICE
+    try:
+        voice.speak_to_wav(text, path, name)
+    except Exception as error:
+        print(f"(Announcement voice {name} didn't work, using Chad's: {error})")
+        voice.speak_to_wav(text, path)
 
 
 if __name__ == "__main__":

@@ -52,24 +52,42 @@ _piper_voice = None
 _DONE = object()  # marks the end of a reply in the queues
 
 
+def _load_piper(name: str):
+    """Load a Piper voice by name, downloading it the first time."""
+    from piper import PiperVoice
+
+    model = VOICES_DIR / f"{name}.onnx"
+    if not model.exists():
+        print(f"Downloading Piper voice {name} (one time only)...")
+        subprocess.run(
+            [sys.executable, "-m", "piper.download_voices", name,
+             "--data-dir", str(VOICES_DIR)],
+            check=True,
+        )
+    return PiperVoice.load(str(model))
+
+
 def load_voice():
-    """Load the Piper voice (downloading it the first time). Slow, so do it once."""
+    """Load Chad's Piper voice. Slow, so do it once."""
     global _piper_voice
     if _piper_voice is None:
-        from piper import PiperVoice
-
-        model = VOICES_DIR / f"{PIPER_VOICE}.onnx"
-        if not model.exists():
-            print(f"Downloading Piper voice {PIPER_VOICE} (one time only)...")
-            subprocess.run(
-                [sys.executable, "-m", "piper.download_voices", PIPER_VOICE,
-                 "--data-dir", str(VOICES_DIR)],
-                check=True,
-            )
-        _piper_voice = PiperVoice.load(str(model))
+        _piper_voice = _load_piper(PIPER_VOICE)
         # Make one throwaway word so the first real answer isn't extra slow.
         list(_piper_voice.synthesize("Hi."))
     return _piper_voice
+
+
+def speak_to_wav(text: str, path, voice_name: str = "") -> None:
+    """Save `text` as a WAV file, in Chad's voice or another Piper voice."""
+    import wave
+
+    from piper import SynthesisConfig
+
+    piper_voice = _load_piper(voice_name) if voice_name else load_voice()
+    with wave.open(str(path), "wb") as f:
+        piper_voice.synthesize_wav(
+            text, f, syn_config=SynthesisConfig(length_scale=SPEED)
+        )
 
 
 def sample_rate() -> int:
