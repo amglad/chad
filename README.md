@@ -78,7 +78,9 @@ Chad remembers the last 50 back-and-forths, so you can ask follow-ups like "how 
 python scripts/voice_test.py   # hear the plain male voices and how fast the Pi makes each
 ```
 
-Then set these in `.env` and restart Chad: `PIPER_VOICE` (which voice), `SPEED` (bigger = slower, default 1.3),
+To make his rhythm and emphasis sound more natural, compare settings by ear with `python scripts/prosody_test.py`.
+
+Then set these in `.env` and restart Chad: `NOISE_W` / `NOISE_SCALE` (lower = steadier rhythm and tone), `PIPER_VOICE` (which voice), `SPEED` (bigger = slower, default 1.3),
 `PAUSE` (quiet between sentences) and `VOICE_EFFECT` (`none` by default; `lower`, `alien`, `deep` and others add a `sox` effect).
 
 ## Speaker volume
