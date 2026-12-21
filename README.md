@@ -97,7 +97,7 @@ Chad saves the level and sets it again every time he starts. You can also just a
 bash scripts/install_service.sh
 ```
 
-Chad then starts on every power-up and plays a UFO chime when he's ready.
+Chad then starts on every power-up, plays a startup chime and says "Chad is ready to speak" in a classic robot voice (espeak-ng; set `ANNOUNCE_VOICE=chad` in `.env` to use his normal voice). Hear the sounds with `python sounds.py`.
 While the service is running, stop it before running `chad.py` or the test scripts by hand
 (they'd fight over the mic and button): `sudo systemctl stop chad`.
 
@@ -108,6 +108,6 @@ While the service is running, stop it before running `chad.py` or the test scrip
 
 ## Goodnight (voice shutdown)
 
-Hold the button and say "Goodnight, Chad". He says goodbye, plays a UFO take-off chime
+Hold the button and say "Goodnight, Chad". He says goodbye, says "Chad is shutting down", plays a shutdown chime
 and powers the Pi off. Wait for the green light to stop flickering before unplugging.
 (This needs Wi-Fi, since Gemini is the one listening.)

@@ -24,10 +24,11 @@ QUESTION_WAV = "/tmp/chad_question.wav"
 
 
 def shut_down(speaker: int) -> None:
-    """Say goodbye with the take-off chime and power off the Pi safely."""
+    """Announce the shutdown, play the shutdown chime and power off the Pi safely."""
     print("Goodnight! Shutting down...")
     subprocess.run(["sync"])  # make sure everything is written to the SD card
-    audio.play(speaker, sounds.goodbye_chime())
+    audio.play(speaker, sounds.announce(sounds.SHUTDOWN_TEXT))
+    audio.play(speaker, sounds.shutdown_chime())
     # -n: fail instead of waiting for a password nobody can type.
     result = subprocess.run(["sudo", "-n", "systemctl", "poweroff"])
     if result.returncode != 0:
@@ -88,7 +89,8 @@ def main() -> None:
     brain.warm_connection()
 
     print(f"Chad is ready (chat: {brain.CHAT_MODEL}). Hold the button and talk.")
-    audio.play(speaker, sounds.ready_chime())  # UFO chime = ready to talk
+    audio.play(speaker, sounds.boot_chime())
+    audio.play(speaker, sounds.announce(sounds.READY_TEXT))
     while True:
         button.wait_for_press()
         recorder.start()
