@@ -30,6 +30,20 @@ from pathlib import Path
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_US-ryan-medium")
 SPEED = float(os.getenv("SPEED", "1.3"))  # bigger = slower speech (1.0 = Piper's normal)
 PAUSE = float(os.getenv("PAUSE", "0.25"))  # seconds of quiet between sentences
+# How much natural variation Piper adds. Leave blank for the voice's own
+# defaults (about 0.667 and 0.8). Lower NOISE_W = steadier rhythm and stress;
+# lower NOISE_SCALE = steadier, flatter tone. Try them with:
+#     python scripts/prosody_test.py
+NOISE_SCALE = float(os.getenv("NOISE_SCALE") or 0) or None
+NOISE_W = float(os.getenv("NOISE_W") or 0) or None
+
+
+def synthesis_config():
+    from piper import SynthesisConfig
+
+    return SynthesisConfig(
+        length_scale=SPEED, noise_scale=NOISE_SCALE, noise_w_scale=NOISE_W
+    )
 VOICES_DIR = Path(__file__).parent / "voices"
 
 # Optional sound effect, applied with sox to each sentence. "none" = his
@@ -81,13 +95,9 @@ def speak_to_wav(text: str, path, voice_name: str = "") -> None:
     """Save `text` as a WAV file, in Chad's voice or another Piper voice."""
     import wave
 
-    from piper import SynthesisConfig
-
     piper_voice = _load_piper(voice_name) if voice_name else load_voice()
     with wave.open(str(path), "wb") as f:
-        piper_voice.synthesize_wav(
-            text, f, syn_config=SynthesisConfig(length_scale=SPEED)
-        )
+        piper_voice.synthesize_wav(text, f, syn_config=synthesis_config())
 
 
 def sample_rate() -> int:
@@ -100,9 +110,7 @@ def sample_rate() -> int:
 def make_audio(text: str, rate: int) -> bytes:
     """Turn one sentence into raw 16-bit mono audio at `rate` samples a second."""
     try:
-        from piper import SynthesisConfig
-
-        config = SynthesisConfig(length_scale=SPEED)
+        config = synthesis_config()
         audio = b"".join(
             chunk.audio_int16_bytes for chunk in load_voice().synthesize(text, config)
         )

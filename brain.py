@@ -54,6 +54,15 @@ COMMAND_RULES = (
     " 'max volume', end with [VOLUME=70] using a number from 0 to 100."
     " Never use these tags otherwise."
 )
+# Helps the voice pronounce things right: it reads text literally, so "3.5km"
+# or "e.g." come out garbled, while "three and a half kilometers" is clear.
+SPEECH_RULES = (
+    " Your words are read aloud by a simple text-to-speech voice, so write"
+    " exactly how they should be said: spell out numbers, dates, times, units"
+    " and symbols as words (say 'two hundred and five' not '205', 'percent'"
+    " not '%'), no abbreviations or acronyms unless people say them as letters,"
+    " and use commas where you'd naturally pause."
+)
 COMMAND_PATTERN = re.compile(r"\[(GOODNIGHT|VOLUME_UP|VOLUME_DOWN|VOLUME=\d{1,3})\]")
 
 
@@ -118,7 +127,7 @@ def think_stream(wav_bytes: bytes):
 def _ask(wav_bytes: bytes, with_search: bool):
     remember = MEMORY_TURNS > 0
     config = types.GenerateContentConfig(
-        system_instruction=PERSONALITY + COMMAND_RULES
+        system_instruction=PERSONALITY + SPEECH_RULES + COMMAND_RULES
         + (MEMORY_RULES if remember else ""),
         thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
