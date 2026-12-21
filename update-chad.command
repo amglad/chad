@@ -1,11 +1,15 @@
 #!/bin/bash
-# Double-click this on the Mac to update Chad: it sends your latest commits to
-# GitHub, then logs in to the Pi, pulls them and restarts Chad.
+# Double-click this on the Mac to update Chad: it gets the latest code from
+# GitHub, sends your commits there, then logs in to the Pi, pulls them and restarts Chad.
 # (Type your Pi password if it asks. Nothing shows while you type it.)
 
 PI="ephemera@chad.local"
 cd "$(dirname "$0")" || exit 1
 
+echo "== Getting the latest code from GitHub =="
+git pull --no-rebase --no-edit || echo "(Couldn't pull. Read the message above.)"
+
+echo
 echo "== Sending your Mac changes to GitHub =="
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "Note: you have changes that aren't committed yet. They won't go to Chad:"
