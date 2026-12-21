@@ -66,8 +66,8 @@ def split_commands(reply: str) -> tuple[str, list[str]]:
 # last few back-and-forths, and forgets them after a few quiet minutes so a
 # new chat starts fresh. Gemini writes down what it heard at the start of each
 # reply in {curly brackets}; Chad saves that (it isn't spoken) as your side.
-MEMORY_TURNS = int(os.getenv("MEMORY_TURNS", "6"))  # 0 = no memory
-MEMORY_MINUTES = float(os.getenv("MEMORY_MINUTES", "5"))
+MEMORY_TURNS = int(os.getenv("MEMORY_TURNS", "20"))  # 0 = no memory
+MEMORY_MINUTES = float(os.getenv("MEMORY_MINUTES", "15"))
 MEMORY_RULES = (
     " Start every reply with exactly what the user just said, written inside"
     " curly brackets, like {what time is it}, then your answer. Earlier"
