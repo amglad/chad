@@ -9,7 +9,6 @@ Each option is numbered. Put the settings of the one you like in .env
 (for example SPEED=1.1 and NOISE_W=0.5), then: sudo systemctl start chad
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -39,16 +38,16 @@ OPTIONS = [
 
 
 def main() -> None:
+    import voice  # loads the voice once; only the settings change below
+
     speaker = find_usb_card("aplay")
+    current = (voice.SPEED, voice.NOISE_SCALE, voice.NOISE_W)
     for number, (label, speed, noise_scale, noise_w) in enumerate(OPTIONS, 1):
-        for key, value in [("SPEED", speed), ("NOISE_SCALE", noise_scale),
-                           ("NOISE_W", noise_w)]:
-            if value is not None:
-                os.environ[key] = str(value)
-            elif number > 1:
-                os.environ.pop(key, None)  # back to the voice's own default
-        sys.modules.pop("voice", None)  # reload so it picks up the settings
-        import voice
+        if number == 1:
+            voice.SPEED, voice.NOISE_SCALE, voice.NOISE_W = current
+        else:
+            # None = the voice's own default (SPEED's default is 1.0).
+            voice.SPEED, voice.NOISE_SCALE, voice.NOISE_W = speed, noise_scale, noise_w
 
         settings = f"SPEED={voice.SPEED}"
         if voice.NOISE_SCALE:

@@ -12,7 +12,6 @@ Above 1.0 means Chad never has to pause between sentences to catch up.
 Put the one you like in .env as PIPER_VOICE=...
 """
 
-import os
 import sys
 import time
 from pathlib import Path
@@ -39,10 +38,15 @@ SENTENCES = [
 def main() -> None:
     speaker = find_usb_card("aplay")
     for name in VOICES:
-        os.environ["PIPER_VOICE"] = name
-        # Load voice.py fresh so it picks up this voice name.
-        sys.modules.pop("voice", None)
+        import gc
+
         import voice
+
+        # Swap in this voice, and free the last one first: the Pi only has
+        # room in memory for one voice at a time.
+        voice.PIPER_VOICE = name
+        voice._piper_voice = None
+        gc.collect()
 
         print(f"\n=== {name} (speed {voice.SPEED}, effect {voice.VOICE_EFFECT}) ===")
         try:
