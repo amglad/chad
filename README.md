@@ -70,7 +70,7 @@ Each answer prints its timing, like `(Gemini 1.8s, first word 3.1s, all done 9.0
 
 ## Follow-up questions
 
-Chad remembers the last 20 back-and-forths, so you can ask follow-ups like "how tall is it?". After 15 quiet minutes he forgets and starts a fresh chat (or restart him). Change `MEMORY_TURNS` and `MEMORY_MINUTES` in `.env`. The log shows `You: ...`, which is what he heard you say.
+Chad remembers the last 50 back-and-forths, so you can ask follow-ups like "how tall is it?". After 15 quiet minutes he forgets and starts a fresh chat (or restart him). Change `MEMORY_TURNS` and `MEMORY_MINUTES` in `.env`. The log shows `You: ...`, which is what he heard you say.
 
 ## Chad's voice
 
