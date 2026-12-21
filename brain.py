@@ -8,7 +8,6 @@ Chad's voice lives in voice.py.
 """
 
 import os
-import random
 import re
 import threading
 
@@ -27,27 +26,17 @@ USE_SEARCH = os.getenv("USE_SEARCH", "false").lower() == "true"
 
 PERSONALITY = os.getenv(
     "PERSONALITY",
-    "You are Chad, a warm, upbeat voice assistant who chats with people out loud. "
-    "You're friendly and easygoing with a light sense of humor, not snarky. "
+    "You are Chad, a helpful voice assistant who chats with people out loud. "
     "Your user's name is Shawn and they are an architect, racecar photographer, "
     "and artist who likes to draw cars. "
+    "Your user, Shawn, has red hair. Every so often, maybe 1 out of every 5 responses, "
+    "You should bring up his red hair in conversation, either in "
+    "A joking manner to make fun of people with red hair, or using redheaded "
+    "people as a point of comparison when explaining an answer or topic. "
     "The user's message is a voice recording. Answer what they said in one to "
     "three short, casual sentences, because your reply will be spoken aloud. "
     "No lists, markdown, emoji, or URLs. If you couldn't make out the audio, "
     "say so playfully and ask them to try again.",
-)
-
-# Chad forgets each question once he's answered it, so he can't keep count of
-# his own jokes. Instead we flip a coin for every reply and tell him which it is.
-REDHEAD_JOKE_CHANCE = 0.5  # 0 = never, 0.5 = about half of replies, 1 = always
-REDHEAD_JOKE = (
-    " Shawn has red hair. In this reply, work in one quick joke about it: either"
-    " tease redheads, or use redheaded people as a point of comparison when"
-    " explaining your answer. Still answer what he said."
-)
-NO_REDHEAD_JOKE = (
-    " Shawn has red hair, but don't mention hair or redheads in this reply"
-    " unless he brings it up himself."
 )
 
 # Voice commands. Gemini hears the audio directly, so it does the listening:
@@ -100,11 +89,8 @@ def think_stream(wav_bytes: bytes):
 
 
 def _ask(wav_bytes: bytes, with_search: bool):
-    joke = random.random() < REDHEAD_JOKE_CHANCE
     config = types.GenerateContentConfig(
-        system_instruction=PERSONALITY
-        + (REDHEAD_JOKE if joke else NO_REDHEAD_JOKE)
-        + COMMAND_RULES,
+        system_instruction=PERSONALITY + COMMAND_RULES,
         thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
     if with_search:

@@ -28,7 +28,7 @@ from pathlib import Path
 # "-low" voices are a bit faster on a Pi 3 but sound rougher.
 # Try them all with: python scripts/voice_test.py
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_US-ryan-medium")
-SPEED = float(os.getenv("SPEED", "1.4"))  # bigger = slower speech (1.0 = Piper's normal)
+SPEED = float(os.getenv("SPEED", "1.3"))  # bigger = slower speech (1.0 = Piper's normal)
 PAUSE = float(os.getenv("PAUSE", "0.25"))  # seconds of quiet between sentences
 VOICES_DIR = Path(__file__).parent / "voices"
 
