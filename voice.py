@@ -67,6 +67,8 @@ def load_voice():
                 check=True,
             )
         _piper_voice = PiperVoice.load(str(model))
+        # Make one throwaway word so the first real answer isn't extra slow.
+        list(_piper_voice.synthesize("Hi."))
     return _piper_voice
 
 
@@ -165,7 +167,14 @@ class Talker:
         silence = bytes(int(self.rate * PAUSE) * 2)
         while (text := self.texts.get()) is not _DONE:
             try:
-                self.sounds.put(make_audio(text, self.rate) + silence)
+                start = time.monotonic()
+                audio = make_audio(text, self.rate)
+                took = time.monotonic() - start
+                print(f"  (made {len(audio) / 2 / self.rate:.1f}s of speech "
+                      f"in {took:.1f}s)")
+                # Short pause after a comma, longer after a full sentence.
+                pause = silence if text[-1:] in ".!?" else silence[: len(silence) // 3]
+                self.sounds.put(audio + pause)
             except Exception as error:
                 print(f"(Couldn't say {text!r}: {error})")
         self.sounds.put(_DONE)
@@ -188,14 +197,32 @@ class Talker:
 
 # A sentence ends with . ! or ? followed by a space (so "3.5" isn't split).
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Long sentences are also split at a comma, so the Pi has less to make before
+# he can start (or carry on) talking. Each piece must be at least this long,
+# so short bits like "Well," aren't spoken on their own.
+MIN_PIECE = int(os.getenv("MIN_PIECE", "30"))
+_COMMA = re.compile(r"(?<=[,;:])\s+")
+
+
+def _split_long(sentence: str):
+    """Split a sentence at commas into pieces of at least MIN_PIECE letters."""
+    piece = ""
+    for part in _COMMA.split(sentence):
+        piece = f"{piece} {part}".strip()
+        if len(piece) >= MIN_PIECE:
+            yield piece
+            piece = ""
+    if piece:
+        yield piece
 
 
 def sentences(pieces):
-    """Turn a stream of text pieces into whole sentences, as soon as each is complete."""
+    """Turn a stream of text into speakable chunks, as soon as each is complete."""
     buffer = ""
     for piece in pieces:
         buffer += piece
         *done, buffer = _SENTENCE_END.split(buffer)
-        yield from (s for s in done if s.strip())
+        for sentence in done:
+            yield from _split_long(sentence)
     if buffer.strip():
-        yield buffer
+        yield from _split_long(buffer)
