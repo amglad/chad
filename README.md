@@ -16,7 +16,7 @@ A voice-only talking alien plush. Hold the button, talk, let go, and Chad answer
 
 ```bash
 sudo apt update
-sudo apt install -y git python3-venv alsa-utils espeak-ng sox
+sudo apt install -y git python3-venv alsa-utils espeak-ng sox ffmpeg
 git clone <this repo> ~/chad
 cd ~/chad
 python3 -m venv --system-site-packages .venv   # project Python that can still see the Pi's GPIO library
@@ -73,6 +73,8 @@ Each answer prints its timing, like `(Gemini 1.8s, first word 3.1s, all done 9.0
 Chad remembers the last 50 back-and-forths, so you can ask follow-ups like "how tall is it?". After 15 quiet minutes he forgets and starts a fresh chat (or restart him). Change `MEMORY_TURNS` and `MEMORY_MINUTES` in `.env`. The log shows `You: ...`, which is what he heard you say.
 
 ## Chad's voice
+
+By default Chad uses Microsoft Edge's free online voices (`edge-tts`, no key needed): set `EDGE_VOICE` and `EDGE_RATE` in `.env`. If Edge can't be reached (no internet, or the service changes), each sentence falls back to the offline Piper voice automatically. `TTS_ENGINE=piper` uses Piper only. The Piper settings below apply to the backup voice.
 
 ```bash
 python scripts/voice_test.py   # hear the plain male voices and how fast the Pi makes each

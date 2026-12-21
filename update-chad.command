@@ -22,6 +22,9 @@ echo "== Updating Chad on the Pi =="
 ssh -t "$PI" '
   cd ~/chad &&
   git pull --no-rebase --no-edit &&
+  echo "Checking Python packages and tools..." &&
+  .venv/bin/pip install -q -r requirements.txt &&
+  { command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg; } &&
   sudo systemctl restart chad &&
   echo "Restarted. Waiting for him to start up..." &&
   sleep 15 &&

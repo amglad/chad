@@ -62,6 +62,17 @@ EFFECT_PRESETS = {
 }
 VOICE_EFFECT = os.getenv("VOICE_EFFECT", "none")
 
+# Which engine makes Chad's voice:
+#   "edge"  = Microsoft Edge's free online voices (natural, needs internet and
+#             ffmpeg). If it fails, Chad uses Piper for that sentence.
+#   "piper" = the offline Piper voice above.
+TTS_ENGINE = os.getenv("TTS_ENGINE", "edge")
+# Edge voice. Natural male US voices: en-US-GuyNeural, en-US-AndrewNeural,
+# en-US-BrianNeural, en-US-ChristopherNeural, en-US-EricNeural.
+# List them all with: .venv/bin/edge-tts --list-voices
+EDGE_VOICE = os.getenv("EDGE_VOICE", "en-US-GuyNeural")
+EDGE_RATE = os.getenv("EDGE_RATE", "-5%")  # talking speed: "-10%" = slower, "+10%" = faster
+
 _piper_voice = None
 _DONE = object()  # marks the end of a reply in the queues
 
@@ -109,6 +120,11 @@ def sample_rate() -> int:
 
 def make_audio(text: str, rate: int) -> bytes:
     """Turn one sentence into raw 16-bit mono audio at `rate` samples a second."""
+    if TTS_ENGINE == "edge":
+        try:
+            return _apply_effect(_edge(text, rate), rate)
+        except Exception as error:
+            print(f"(Edge voice failed, using Piper: {error})")
     try:
         config = synthesis_config()
         audio = b"".join(
@@ -118,6 +134,27 @@ def make_audio(text: str, rate: int) -> bytes:
         print(f"(Piper voice failed, using espeak: {error})")
         audio = _espeak(text, rate)
     return _apply_effect(audio, rate)
+
+
+def _edge(text: str, rate: int) -> bytes:
+    """Fetch the sentence from Edge's online voice and decode it to raw audio."""
+    import edge_tts
+
+    mp3 = b"".join(
+        chunk["data"]
+        for chunk in edge_tts.Communicate(
+            text, EDGE_VOICE, rate=EDGE_RATE, connect_timeout=5, receive_timeout=10
+        ).stream_sync()
+        if chunk["type"] == "audio"
+    )
+    if not mp3:
+        raise RuntimeError("no audio came back")
+    # ffmpeg turns the MP3 into plain audio samples (sudo apt install ffmpeg).
+    return subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+         "-f", "s16le", "-ac", "1", "-ar", str(rate), "pipe:1"],
+        input=mp3, capture_output=True, check=True, timeout=10,
+    ).stdout
 
 
 def _sox_raw(rate: int) -> list[str]:
@@ -235,6 +272,8 @@ _COMMA = re.compile(r"(?<=[,;:])\s+")
 
 def _split_first(sentence: str) -> list[str]:
     """Split a long first sentence once, at the comma nearest its middle."""
+    if TTS_ENGINE == "edge":
+        return [sentence]  # Edge is quick, so keep the sentence whole and natural
     best = None
     for match in _COMMA.finditer(sentence):
         head, tail = sentence[: match.start()], sentence[match.end():]
