@@ -15,12 +15,12 @@ from gpiozero import Button  # noqa: E402
 import audio  # noqa: E402
 import brain  # noqa: E402
 import sounds  # noqa: E402
+import voice  # noqa: E402
 
 BUTTON_PIN = 17      # GPIO17 = physical pin 11
 MIN_SECONDS = 0.4    # ignore accidental taps
 VOLUME_STEP = 15    # how much "louder" / "quieter" changes the volume
 QUESTION_WAV = "/tmp/chad_question.wav"
-ANSWER_WAV = "/tmp/chad_answer.wav"
 
 
 def shut_down(speaker: int) -> None:
@@ -49,19 +49,50 @@ def change_volume(speaker: int, command: str) -> None:
     print(f"Volume {current}% -> {new}%")
 
 
+def answer(speaker: int, question: bytes) -> list[str]:
+    """Ask Gemini and speak the reply sentence by sentence as it streams in.
+
+    Returns the voice commands (like "GOODNIGHT") found in the reply.
+    """
+    t0 = time.monotonic()
+    talker = voice.Talker(speaker)
+    found = []
+    first_text = None
+    try:
+        for sentence in voice.sentences(brain.think_stream(question)):
+            first_text = first_text or time.monotonic()
+            sentence, commands = brain.split_commands(sentence)
+            for command in commands:
+                if command.startswith("VOLUME"):
+                    change_volume(speaker, command)
+            found += commands
+            if sentence:
+                print(f"Chad: {sentence}")
+                talker.say(sentence)
+    finally:
+        talker.finish()  # wait until he's done talking
+    if first_text and talker.started_at:
+        print(f"(Gemini {first_text - t0:.1f}s, first word {talker.started_at - t0:.1f}s, "
+              f"all done {time.monotonic() - t0:.1f}s)")
+    return found
+
+
 def main() -> None:
     mic = audio.find_usb_card("arecord")
     speaker = audio.find_usb_card("aplay")
     button = Button(BUTTON_PIN, bounce_time=0.05)
     recorder = audio.Recorder(mic, QUESTION_WAV)
     audio.restore_volume(speaker)
-    brain.warm_up()
+    print("Loading voice...")
+    voice.load_voice()  # slow, so do it once now instead of on the first answer
+    brain.warm_connection()
 
     print(f"Chad is ready (chat: {brain.CHAT_MODEL}). Hold the button and talk.")
     audio.play(speaker, sounds.ready_chime())  # UFO chime = ready to talk
     while True:
         button.wait_for_press()
         recorder.start()
+        brain.warm_connection()  # get the line to Google ready while you talk
         started = time.monotonic()
         print("Listening...")
 
@@ -73,19 +104,9 @@ def main() -> None:
 
         try:
             print("Thinking...")
-            t0 = time.monotonic()
             with open(QUESTION_WAV, "rb") as f:
-                reply = brain.think(f.read())
-            reply, commands = brain.split_commands(reply)
-            print(f"Chad: {reply}")
-            for command in commands:
-                if command.startswith("VOLUME"):
-                    # Change volume before he answers, so you hear the new level.
-                    change_volume(speaker, command)
-            t1 = time.monotonic()
-            brain.speak(reply, ANSWER_WAV)
-            print(f"(think {t1 - t0:.1f}s, voice {time.monotonic() - t1:.1f}s)")
-            audio.play(speaker, ANSWER_WAV)
+                question = f.read()
+            commands = answer(speaker, question)
             if "GOODNIGHT" in commands:
                 shut_down(speaker)
         except Exception as error:
