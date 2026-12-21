@@ -1,0 +1,201 @@
+"""Chad's voice: turns reply text into speech and plays it, one sentence at a time.
+
+Chad starts talking as soon as the first sentence of his reply arrives. While
+he says that sentence, the next one is being made in the background, so you
+don't wait for the whole answer to be turned into audio first.
+
+    talker = Talker(speaker_card)
+    talker.say("Hello there.")       # call once per sentence, as they arrive
+    talker.say("How are you?")
+    talker.finish()                  # wait until he has finished talking
+
+The voice is made on the Pi itself with Piper (free, offline). Settings come
+from .env (see .env.example).
+"""
+
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+# Piper voice (samples: https://rhasspy.github.io/piper-samples/). Plain male
+# voices: en_US-ryan-medium, en_US-joe-medium, en_US-john-medium,
+# en_US-bryce-medium, en_US-norman-medium, en_GB-alan-medium.
+# "-low" voices are a bit faster on a Pi 3 but sound rougher.
+# Try them all with: python scripts/voice_test.py
+PIPER_VOICE = os.getenv("PIPER_VOICE", "en_US-ryan-medium")
+SPEED = float(os.getenv("SPEED", "1.2"))  # bigger = slower speech (1.0 = Piper's normal)
+PAUSE = float(os.getenv("PAUSE", "0.25"))  # seconds of quiet between sentences
+VOICES_DIR = Path(__file__).parent / "voices"
+
+# Optional sound effect, applied with sox to each sentence. "none" = his
+# natural voice. Pick a preset name or write your own sox effect list.
+# "pitch" is in cents (100 = one semitone).
+EFFECT_PRESETS = {
+    "none": "",
+    "lower": "pitch -150",  # same voice, a little deeper, no echo
+    "alien": "pitch -250 flanger 0 2 0 71 0.5 sine 25 linear "
+             "chorus 0.6 0.9 50 0.4 0.25 2 -t",
+    "deep": "pitch -500 phaser 0.89 0.85 1 0.24 2 -t reverb 30",
+    "warble": "pitch -300 tremolo 5 30 echo 0.8 0.7 40 0.25",
+    "squeaky": "pitch 400 chorus 0.6 0.9 50 0.4 0.25 2 -t",
+    "wobbly": "pitch 500 tremolo 6 40 chorus 0.6 0.9 50 0.4 0.25 2 -t",
+    "tiny": "pitch 700 echo 0.8 0.8 20 0.3",
+}
+VOICE_EFFECT = os.getenv("VOICE_EFFECT", "none")
+
+_piper_voice = None
+_DONE = object()  # marks the end of a reply in the queues
+
+
+def load_voice():
+    """Load the Piper voice (downloading it the first time). Slow, so do it once."""
+    global _piper_voice
+    if _piper_voice is None:
+        from piper import PiperVoice
+
+        model = VOICES_DIR / f"{PIPER_VOICE}.onnx"
+        if not model.exists():
+            print(f"Downloading Piper voice {PIPER_VOICE} (one time only)...")
+            subprocess.run(
+                [sys.executable, "-m", "piper.download_voices", PIPER_VOICE,
+                 "--data-dir", str(VOICES_DIR)],
+                check=True,
+            )
+        _piper_voice = PiperVoice.load(str(model))
+    return _piper_voice
+
+
+def sample_rate() -> int:
+    try:
+        return load_voice().config.sample_rate
+    except Exception:
+        return 22050  # espeak's rate, used if Piper can't load
+
+
+def make_audio(text: str, rate: int) -> bytes:
+    """Turn one sentence into raw 16-bit mono audio at `rate` samples a second."""
+    try:
+        from piper import SynthesisConfig
+
+        config = SynthesisConfig(length_scale=SPEED)
+        audio = b"".join(
+            chunk.audio_int16_bytes for chunk in load_voice().synthesize(text, config)
+        )
+    except Exception as error:
+        print(f"(Piper voice failed, using espeak: {error})")
+        audio = _espeak(text, rate)
+    return _apply_effect(audio, rate)
+
+
+def _sox_raw(rate: int) -> list[str]:
+    """sox's way of saying 'raw 16-bit mono audio at this rate'."""
+    return ["-t", "raw", "-r", str(rate), "-e", "signed", "-b", "16", "-c", "1"]
+
+
+def _apply_effect(audio: bytes, rate: int) -> bytes:
+    effect = EFFECT_PRESETS.get(VOICE_EFFECT, VOICE_EFFECT)
+    if not effect or not audio:
+        return audio
+    try:
+        # "gain -n -1" evens out the volume after the effects (stops clipping).
+        result = subprocess.run(
+            ["sox", *_sox_raw(rate), "-", *_sox_raw(rate), "-",
+             *effect.split(), "gain", "-n", "-1"],
+            input=audio, capture_output=True,
+        )
+        if result.returncode == 0:
+            return result.stdout
+        problem = result.stderr.decode(errors="replace").strip()
+    except FileNotFoundError:
+        problem = "sox isn't installed (sudo apt install sox)"
+    print(f"(Voice effect skipped: {problem})")
+    return audio
+
+
+def _espeak(text: str, rate: int) -> bytes:
+    # Free, offline, robotic backup voice: sudo apt install espeak-ng sox
+    wav = subprocess.run(
+        ["espeak-ng", "-s", "150", "--stdout", text], capture_output=True, check=True
+    ).stdout
+    return subprocess.run(
+        ["sox", "-t", "wav", "-", *_sox_raw(rate), "-"],
+        input=wav, capture_output=True, check=True,
+    ).stdout
+
+
+class Talker:
+    """Speaks sentences as they come in. Makes audio and plays it at the same time."""
+
+    def __init__(self, card: int):
+        self.rate = sample_rate()
+        self.texts = queue.Queue()   # sentences waiting to be turned into audio
+        self.sounds = queue.Queue()  # audio waiting to be played
+        # One aplay for the whole reply, fed raw audio through a pipe.
+        self.player = subprocess.Popen(
+            ["aplay", "-q", "-D", f"plughw:{card},0",
+             "-t", "raw", "-f", "S16_LE", "-r", str(self.rate), "-c", "1"],
+            stdin=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,  # hide harmless "underrun" notes between sentences
+        )
+        self.started_at = None  # time.monotonic() when he starts talking
+        self._threads = [
+            threading.Thread(target=self._make_loop, daemon=True),
+            threading.Thread(target=self._play_loop, daemon=True),
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def say(self, sentence: str) -> None:
+        if sentence.strip():
+            self.texts.put(sentence.strip())
+
+    def finish(self) -> None:
+        """No more sentences: wait until everything has been said."""
+        self.texts.put(_DONE)
+        for thread in self._threads:
+            thread.join()
+        self.player.wait()
+
+    def _make_loop(self) -> None:
+        silence = bytes(int(self.rate * PAUSE) * 2)
+        while (text := self.texts.get()) is not _DONE:
+            try:
+                self.sounds.put(make_audio(text, self.rate) + silence)
+            except Exception as error:
+                print(f"(Couldn't say {text!r}: {error})")
+        self.sounds.put(_DONE)
+
+    def _play_loop(self) -> None:
+        while (audio := self.sounds.get()) is not _DONE:
+            if self.started_at is None:
+                self.started_at = time.monotonic()
+            try:
+                self.player.stdin.write(audio)
+                self.player.stdin.flush()
+            except BrokenPipeError:
+                print("(Speaker stopped playing. Unplugged?)")
+                break
+        try:
+            self.player.stdin.close()
+        except BrokenPipeError:
+            pass
+
+
+# A sentence ends with . ! or ? followed by a space (so "3.5" isn't split).
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def sentences(pieces):
+    """Turn a stream of text pieces into whole sentences, as soon as each is complete."""
+    buffer = ""
+    for piece in pieces:
+        buffer += piece
+        *done, buffer = _SENTENCE_END.split(buffer)
+        yield from (s for s in done if s.strip())
+    if buffer.strip():
+        yield buffer

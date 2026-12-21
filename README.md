@@ -3,7 +3,7 @@
 A voice-only talking alien plush. Hold the button, talk, let go, and Chad answers out loud.
 
 **Hardware:** Raspberry Pi 3 Model B, USB microphone, USB speaker, push button on GPIO17 (pin 11), power bank.
-**Software:** Python on Raspberry Pi OS, with Google Gemini for hearing, answering (with Google Search) and talking.
+**Software:** Python on Raspberry Pi OS, with Google Gemini for hearing and answering, and Piper for his voice.
 
 ## How it will work (hold-to-talk)
 
@@ -62,8 +62,20 @@ Hold the button and talk, let go, and it plays your voice back. Ctrl+C quits.
 2. `source .venv/bin/activate` then `python chad.py`.
 3. Hold the button, ask something, let go.
 
-Files: `chad.py` is the main loop, `brain.py` talks to Gemini (the only file to change to switch AI providers), `audio.py` handles the mic and speaker.
-Chad's voice comes from Piper (free, runs on the Pi) with an alien effect from `sox`. Change `VOICE_EFFECT` in `.env` to try other sounds. If Piper fails, Chad falls back to the `espeak-ng` robot voice.
+Files: `chad.py` is the main loop, `brain.py` talks to Gemini (the only file to change to switch AI providers), `voice.py` makes Chad's voice, `audio.py` handles the mic and speaker.
+
+Chad's voice comes from Piper (free, runs on the Pi). Gemini's reply streams in, and Chad starts saying the first sentence while the rest is still arriving and being turned into speech, so he starts talking much sooner. If Piper fails, Chad falls back to the `espeak-ng` robot voice.
+
+Each answer prints its timing, like `(Gemini 1.8s, first word 3.1s, all done 9.0s)`, counted from when you let go of the button.
+
+## Chad's voice
+
+```bash
+python scripts/voice_test.py   # hear the plain male voices and how fast the Pi makes each
+```
+
+Then set these in `.env` and restart Chad: `PIPER_VOICE` (which voice), `SPEED` (bigger = slower, default 1.2),
+`PAUSE` (quiet between sentences) and `VOICE_EFFECT` (`none` by default; `lower`, `alien`, `deep` and others add a `sox` effect).
 
 ## Speaker volume
 
