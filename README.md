@@ -97,7 +97,7 @@ Chad saves the level and sets it again every time he starts. You can also just a
 bash scripts/install_service.sh
 ```
 
-Chad then starts on every power-up, plays a startup chime and says "Chad is ready to speak" in a classic robot voice (espeak-ng; set `ANNOUNCE_VOICE=chad` in `.env` to use his normal voice). Hear the sounds with `python sounds.py`.
+Chad then starts on every power-up, plays a startup chime and says "Chad is ready to speak" in a clear announcer voice (`ANNOUNCE_VOICE` in `.env`: any Piper voice, `chad`, or `espeak` for a robot). Hear the sounds with `python sounds.py`.
 While the service is running, stop it before running `chad.py` or the test scripts by hand
 (they'd fight over the mic and button): `sudo systemctl stop chad`.
 
