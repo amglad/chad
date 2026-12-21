@@ -173,7 +173,8 @@ class Talker:
                 print(f"  (made {len(audio) / 2 / self.rate:.1f}s of speech "
                       f"in {took:.1f}s)")
                 # Short pause after a comma, longer after a full sentence.
-                pause = silence if text[-1:] in ".!?" else silence[: len(silence) // 3]
+                # No added pause after a comma piece: it carries straight on.
+                pause = silence if text[-1:] in ".!?" else b""
                 self.sounds.put(audio + pause)
             except Exception as error:
                 print(f"(Couldn't say {text!r}: {error})")
@@ -197,32 +198,37 @@ class Talker:
 
 # A sentence ends with . ! or ? followed by a space (so "3.5" isn't split).
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-# Long sentences are also split at a comma, so the Pi has less to make before
-# he can start (or carry on) talking. Each piece must be at least this long,
-# so short bits like "Well," aren't spoken on their own.
-MIN_PIECE = int(os.getenv("MIN_PIECE", "30"))
+# Only the FIRST sentence of a reply may be split at a comma, so he can start
+# talking sooner. After that he speaks whole sentences, so if the Pi ever
+# needs a moment to catch up, the pause lands between sentences where it
+# sounds natural, not in the middle of one. Both halves of the split must be
+# at least MIN_PIECE letters, so a short tail like "..., Shawn." stays attached.
+MIN_PIECE = int(os.getenv("MIN_PIECE", "40"))
 _COMMA = re.compile(r"(?<=[,;:])\s+")
 
 
-def _split_long(sentence: str):
-    """Split a sentence at commas into pieces of at least MIN_PIECE letters."""
-    piece = ""
-    for part in _COMMA.split(sentence):
-        piece = f"{piece} {part}".strip()
-        if len(piece) >= MIN_PIECE:
-            yield piece
-            piece = ""
-    if piece:
-        yield piece
+def _split_first(sentence: str) -> list[str]:
+    """Split a long first sentence once, at the comma nearest its middle."""
+    best = None
+    for match in _COMMA.finditer(sentence):
+        head, tail = sentence[: match.start()], sentence[match.end():]
+        if len(head) >= MIN_PIECE and len(tail) >= MIN_PIECE:
+            balance = abs(len(head) - len(tail))
+            if best is None or balance < best[0]:
+                best = (balance, head, tail)
+    return [best[1], best[2]] if best else [sentence]
 
 
 def sentences(pieces):
     """Turn a stream of text into speakable chunks, as soon as each is complete."""
     buffer = ""
+    first = True
     for piece in pieces:
         buffer += piece
         *done, buffer = _SENTENCE_END.split(buffer)
         for sentence in done:
-            yield from _split_long(sentence)
+            if sentence.strip():
+                yield from (_split_first(sentence) if first else [sentence])
+                first = False
     if buffer.strip():
-        yield from _split_long(buffer)
+        yield from (_split_first(buffer) if first else [buffer])
