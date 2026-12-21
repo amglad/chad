@@ -103,7 +103,7 @@ While the service is running, stop it before running `chad.py` or the test scrip
 
 - Watch the output: `journalctl -u chad -f`
 - After `git pull`: `sudo systemctl restart chad`
-- Or, from the Mac: double-click `update-chad.command` in this folder. It pushes your commits, then logs in to the Pi (type the Pi password if asked), pulls and restarts Chad.
+- Or, from the Mac: double-click `update-chad.command` in this folder. It pulls, pushes your commits, then logs in to the Pi (type the Pi password if asked), pulls and restarts Chad.
 - Turn auto-start off: `sudo systemctl disable --now chad`
 
 ## Goodnight (voice shutdown)
