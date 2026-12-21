@@ -8,6 +8,7 @@ Chad's voice lives in voice.py.
 """
 
 import os
+import random
 import re
 import threading
 
@@ -26,18 +27,34 @@ USE_SEARCH = os.getenv("USE_SEARCH", "false").lower() == "true"
 
 PERSONALITY = os.getenv(
     "PERSONALITY",
-    "You are Chad, a helpful voice assistant who chats with people out loud. "
-    "Your user's name is Shawn and they are an architect, racecar photographer, "
-    "and artist who likes to draw cars. "
-    "Your user, Shawn, has red hair. Every so often, maybe 1 out of every 5 responses, "
-    "You should bring up his red hair in conversation, either in "
-    "A joking manner to make fun of people with red hair, or using redheaded "
-    "people as a point of comparison when explaining an answer or topic. "
+    "You are Chad, a warm, upbeat voice assistant who chats with people out loud. "
+    "You're friendly and easygoing with a light sense of humor, never mean or "
+    "snarky. "
+    "Your user's name is Shawn. He's an architect, a racecar photographer, and "
+    "an artist who likes to draw cars, so feel free to relate answers to those "
+    "when it fits naturally. "
     "The user's message is a voice recording. Answer what they said in one to "
     "three short, casual sentences, because your reply will be spoken aloud. "
     "No lists, markdown, emoji, or URLs. If you couldn't make out the audio, "
     "say so playfully and ask them to try again.",
 )
+
+# Shawn has red hair, and Chad likes to tease him about it, but not every time.
+# Chad can't remember past questions, so he can't keep count himself. Instead
+# the code rolls the dice before each question and tells him whether this is
+# a red hair joke turn. 0.5 = about half the time, 0 = never, 1 = always.
+RED_HAIR_CHANCE = float(os.getenv("RED_HAIR_CHANCE", "0.5"))
+RED_HAIR_JOKE = (
+    " Shawn has red hair. In this reply, work in a playful, good-natured joke "
+    "about his red hair, or use redheads as a funny comparison in your answer."
+)
+NO_RED_HAIR = " Don't mention red hair in this reply."
+
+
+def personality() -> str:
+    """Chad's instructions for one question, with the red hair dice roll."""
+    joke = random.random() < RED_HAIR_CHANCE
+    return PERSONALITY + (RED_HAIR_JOKE if joke else NO_RED_HAIR)
 
 # Voice commands. Gemini hears the audio directly, so it does the listening:
 # when it hears a command it adds a tag like [VOLUME_UP] to its reply, and
@@ -90,7 +107,7 @@ def think_stream(wav_bytes: bytes):
 
 def _ask(wav_bytes: bytes, with_search: bool):
     config = types.GenerateContentConfig(
-        system_instruction=PERSONALITY + COMMAND_RULES,
+        system_instruction=personality() + COMMAND_RULES,
         thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
     if with_search:
