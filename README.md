@@ -68,6 +68,10 @@ Chad's voice comes from Piper (free, runs on the Pi). Gemini's reply streams in,
 
 Each answer prints its timing, like `(Gemini 1.8s, first word 3.1s, all done 9.0s)`, counted from when you let go of the button.
 
+## Slow on a new Wi-Fi network?
+
+Some routers take 5 seconds to answer each address lookup. Chad works around it (IPv4-only lookups that are remembered for 5 minutes, see `net.py`, plus `RES_OPTIONS=single-request-reopen` in the service). Each Edge sentence logs `(Edge: first sound after ...)`, so you can see where time goes.
+
 ## Follow-up questions
 
 Chad remembers the last 50 back-and-forths, so you can ask follow-ups like "how tall is it?". After 15 quiet minutes he forgets and starts a fresh chat (or restart him). Change `MEMORY_TURNS` and `MEMORY_MINUTES` in `.env`. The log shows `You: ...`, which is what he heard you say.

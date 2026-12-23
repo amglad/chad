@@ -13,13 +13,16 @@ The voice is made on the Pi itself with Piper (free, offline). Settings come
 from .env (see .env.example).
 """
 
+import asyncio
 import os
 import queue
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # Piper voice (samples: https://rhasspy.github.io/piper-samples/). Plain male
@@ -71,6 +74,7 @@ TTS_ENGINE = os.getenv("TTS_ENGINE", "edge")
 # en-US-BrianNeural, en-US-ChristopherNeural, en-US-EricNeural.
 # List them all with: .venv/bin/edge-tts --list-voices
 EDGE_VOICE = os.getenv("EDGE_VOICE", "en-US-GuyNeural")
+EDGE_PARALLEL = int(os.getenv("EDGE_PARALLEL", "3"))  # sentences fetched at once
 EDGE_RATE = os.getenv("EDGE_RATE", "-5%")  # talking speed: "-10%" = slower, "+10%" = faster
 
 _piper_voice = None
@@ -111,11 +115,28 @@ def speak_to_wav(text: str, path, voice_name: str = "") -> None:
         piper_voice.synthesize_wav(text, f, syn_config=synthesis_config())
 
 
+EDGE_RATE_HZ = 22050  # sample rate Chad plays Edge's voice at
+
+
 def sample_rate() -> int:
+    if TTS_ENGINE == "edge":
+        return EDGE_RATE_HZ  # no need to load Piper just to know this
     try:
         return load_voice().config.sample_rate
     except Exception:
         return 22050  # espeak's rate, used if Piper can't load
+
+
+def warm_up() -> None:
+    """Get the voice ready at startup so the first answer isn't extra slow."""
+    if TTS_ENGINE == "edge":
+        try:
+            import edge_tts  # noqa: F401  (takes ~2s on a Pi 3, so do it now)
+        except Exception as error:
+            print(f"(edge-tts isn't installed, using Piper: {error})")
+            load_voice()
+        return
+    load_voice()
 
 
 def make_audio(text: str, rate: int) -> bytes:
@@ -127,33 +148,77 @@ def make_audio(text: str, rate: int) -> bytes:
             print(f"(Edge voice failed, using Piper: {error})")
     try:
         config = synthesis_config()
+        piper_voice = load_voice()
         audio = b"".join(
-            chunk.audio_int16_bytes for chunk in load_voice().synthesize(text, config)
+            chunk.audio_int16_bytes for chunk in piper_voice.synthesize(text, config)
         )
+        if piper_voice.config.sample_rate != rate:
+            audio = _resample(audio, piper_voice.config.sample_rate, rate)
     except Exception as error:
         print(f"(Piper voice failed, using espeak: {error})")
         audio = _espeak(text, rate)
     return _apply_effect(audio, rate)
 
 
+_edge_loop = None
+_edge_connector = None
+_edge_lock = threading.Lock()
+
+
 def _edge(text: str, rate: int) -> bytes:
     """Fetch the sentence from Edge's online voice and decode it to raw audio."""
-    import edge_tts
-
-    mp3 = b"".join(
-        chunk["data"]
-        for chunk in edge_tts.Communicate(
-            text, EDGE_VOICE, rate=EDGE_RATE, connect_timeout=5, receive_timeout=10
-        ).stream_sync()
-        if chunk["type"] == "audio"
-    )
+    global _edge_loop
+    with _edge_lock:
+        if _edge_loop is None:
+            # One background event loop for all Edge requests, so its
+            # connection settings and address lookups are reused.
+            _edge_loop = asyncio.new_event_loop()
+            threading.Thread(target=_edge_loop.run_forever, daemon=True).start()
+    start = time.monotonic()
+    mp3, first_audio = asyncio.run_coroutine_threadsafe(
+        _edge_fetch(text), _edge_loop
+    ).result(timeout=25)
+    fetched = time.monotonic()
     if not mp3:
         raise RuntimeError("no audio came back")
     # ffmpeg turns the MP3 into plain audio samples (sudo apt install ffmpeg).
-    return subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+    audio = subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "mp3", "-i", "pipe:0",
          "-f", "s16le", "-ac", "1", "-ar", str(rate), "pipe:1"],
         input=mp3, capture_output=True, check=True, timeout=10,
+    ).stdout
+    print(f"  (Edge: first sound after {first_audio - start:.1f}s, "
+          f"all of it after {fetched - start:.1f}s, "
+          f"decoding {time.monotonic() - fetched:.1f}s)")
+    return audio
+
+
+async def _edge_fetch(text: str):
+    global _edge_connector
+    import aiohttp
+    import edge_tts
+
+    if _edge_connector is None or _edge_connector.closed:
+        # IPv4 only, and remember the server's address for 5 minutes.
+        _edge_connector = aiohttp.TCPConnector(
+            family=socket.AF_INET, ttl_dns_cache=300
+        )
+    mp3 = bytearray()
+    first_audio = None
+    async for chunk in edge_tts.Communicate(
+        text, EDGE_VOICE, rate=EDGE_RATE, connector=_edge_connector,
+        connect_timeout=5, receive_timeout=10,
+    ).stream():
+        if chunk["type"] == "audio":
+            first_audio = first_audio or time.monotonic()
+            mp3 += chunk["data"]
+    return bytes(mp3), first_audio or time.monotonic()
+
+
+def _resample(audio: bytes, from_rate: int, to_rate: int) -> bytes:
+    return subprocess.run(
+        ["sox", *_sox_raw(from_rate), "-", *_sox_raw(to_rate), "-"],
+        input=audio, capture_output=True, check=True,
     ).stdout
 
 
@@ -226,25 +291,36 @@ class Talker:
             thread.join()
         self.player.wait()
 
+    def _make_one(self, text: str) -> bytes:
+        try:
+            start = time.monotonic()
+            audio = make_audio(text, self.rate)
+            took = time.monotonic() - start
+            print(f"  (made {len(audio) / 2 / self.rate:.1f}s of speech "
+                  f"in {took:.1f}s)")
+            # A pause after a full sentence. None after a comma piece: it
+            # carries straight on.
+            pause = bytes(int(self.rate * PAUSE) * 2) if text[-1:] in ".!?" else b""
+            return audio + pause
+        except Exception as error:
+            print(f"(Couldn't say {text!r}: {error})")
+            return b""
+
     def _make_loop(self) -> None:
-        silence = bytes(int(self.rate * PAUSE) * 2)
-        while (text := self.texts.get()) is not _DONE:
-            try:
-                start = time.monotonic()
-                audio = make_audio(text, self.rate)
-                took = time.monotonic() - start
-                print(f"  (made {len(audio) / 2 / self.rate:.1f}s of speech "
-                      f"in {took:.1f}s)")
-                # Short pause after a comma, longer after a full sentence.
-                # No added pause after a comma piece: it carries straight on.
-                pause = silence if text[-1:] in ".!?" else b""
-                self.sounds.put(audio + pause)
-            except Exception as error:
-                print(f"(Couldn't say {text!r}: {error})")
+        # Edge's voice is made on Microsoft's computers, so several sentences
+        # can be fetched at once while the first one plays. Piper runs on the
+        # Pi's own processor, so it makes one at a time.
+        workers = EDGE_PARALLEL if TTS_ENGINE == "edge" else 1
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while (text := self.texts.get()) is not _DONE:
+                self.sounds.put(pool.submit(self._make_one, text))  # kept in order
         self.sounds.put(_DONE)
 
     def _play_loop(self) -> None:
-        while (audio := self.sounds.get()) is not _DONE:
+        while (job := self.sounds.get()) is not _DONE:
+            audio = job.result()
+            if not audio:
+                continue
             if self.started_at is None:
                 self.started_at = time.monotonic()
             try:
