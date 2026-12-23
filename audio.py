@@ -1,5 +1,6 @@
 """Mic and speaker helpers for Chad (wraps the arecord/aplay command-line tools)."""
 
+import os
 import re
 import signal
 import subprocess
@@ -27,6 +28,8 @@ class Recorder:
         self.process = None
 
     def start(self) -> None:
+        if os.path.exists(self.path):
+            os.remove(self.path)  # so an old recording is never sent by mistake
         # No -d (duration), so arecord runs until we stop it.
         self.process = subprocess.Popen(
             ["arecord", "-q", "-D", f"plughw:{self.card},0",
@@ -39,6 +42,10 @@ class Recorder:
         # Same as pressing Ctrl+C on arecord: it finishes the WAV file cleanly.
         self.process.send_signal(signal.SIGINT)
         self.process.wait()
+
+    def ok(self) -> bool:
+        """True if a recording was actually made (more than just a WAV header)."""
+        return os.path.exists(self.path) and os.path.getsize(self.path) > 1000
 
 
 def play(card: int, path: str) -> None:

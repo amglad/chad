@@ -12,6 +12,9 @@ WorkingDirectory=DIR
 ExecStart=DIR/.venv/bin/python DIR/chad.py
 # Print output straight away so `journalctl` shows it live.
 Environment=PYTHONUNBUFFERED=1
+# Ask for IPv4 and IPv6 addresses one at a time. Some routers drop the paired
+# question, which made every lookup (Gemini, Edge voice) wait 5 seconds.
+Environment=RES_OPTIONS=single-request-reopen
 # If Chad crashes (or the USB speaker isn't ready yet), try again in 5 seconds.
 Restart=always
 RestartSec=5

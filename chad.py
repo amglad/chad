@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 
 load_dotenv()  # read GEMINI_API_KEY etc. from .env before brain.py needs them
 
+import net  # noqa: E402,F401  (faster, IPv4-only address lookups for Gemini and Edge)
+
 from gpiozero import Button  # noqa: E402
 
 import audio  # noqa: E402
@@ -85,7 +87,7 @@ def main() -> None:
     recorder = audio.Recorder(mic, QUESTION_WAV)
     audio.restore_volume(speaker)
     print("Loading voice...")
-    voice.load_voice()  # slow, so do it once now instead of on the first answer
+    voice.warm_up()  # slow, so do it once now instead of on the first answer
     brain.warm_connection()
 
     print(f"Chad is ready (chat: {brain.CHAT_MODEL}). Hold the button and talk.")
@@ -102,6 +104,11 @@ def main() -> None:
         recorder.stop()
         if time.monotonic() - started < MIN_SECONDS:
             print("Too short, ignored.")
+            continue
+
+        if not recorder.ok():
+            # The mic didn't record (e.g. not ready yet just after boot).
+            print("The microphone didn't record anything. Try again.")
             continue
 
         try:
