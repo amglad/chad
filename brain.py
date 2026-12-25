@@ -89,8 +89,12 @@ playfully and ask them to try again.
 # chad.py acts on the tag (and removes it before Chad speaks).
 COMMAND_RULES = (
     " Special commands, used only when the user clearly asks for them:"
-    " If they say goodnight to you, or ask you to shut down or power off, reply"
-    " with a short, warm goodbye and end your reply with [GOODNIGHT]."
+    " If they say goodnight to you, or clearly ask you yourself to turn off,"
+    " in any wording (like 'okay Chad, shut down', 'Chad, turn off', 'power"
+    " off', 'go to sleep', 'that's all for tonight, Chad'), reply with a short,"
+    " warm goodbye and end your reply with [GOODNIGHT]. Only when they mean"
+    " you: talk about turning off something else, like the TV, the lights, or"
+    " the thermostat, is not a shutdown request."
     " If they ask you to speak louder or turn the volume up, briefly confirm and"
     " end with [VOLUME_UP]. If they ask you to be quieter or turn it down, end"
     " with [VOLUME_DOWN]. If they ask for a specific level, like 'volume 70' or"
